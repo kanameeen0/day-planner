@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>きょうの1つ（仮）</title>
+<meta name="theme-color" content="#F8F3ED">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#F8F3ED; --card:#fff; --ink:#39291F; --sub:#7a6a5e; --line:#e8dfd5;
+  --accent:#79563F; --accent-soft:#efe5da; --warn:#B84247; --ok:#4f7a52;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px;line-height:1.5}
+body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 12px}
+h2{font-size:15px;margin:20px 0 8px;color:var(--sub);font-weight:600}
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:0 1px 2px rgba(57,41,31,.06)}
+.muted{color:var(--sub);font-size:14px}
+.big{font-size:22px;font-weight:700;line-height:1.35}
+.row{display:flex;gap:8px;align-items:center}
+.row.wrap{flex-wrap:wrap}
+.grow{flex:1}
+button{font:inherit;border:0;border-radius:12px;padding:10px 14px;background:var(--accent-soft);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);color:#fff;font-weight:600}
+button.ghost{background:transparent;color:var(--sub);padding:6px 8px}
+button.small{padding:6px 10px;font-size:14px}
+button:disabled{opacity:.4}
+input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff;width:100%}
+input[type=time]{width:auto}
+label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
+.next{background:var(--ink);color:#fff}
+.next .muted{color:#d9cbbf}
+.next .room{font-size:28px;font-weight:800;letter-spacing:.02em}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--accent-soft);font-size:12px;color:var(--accent)}
+.pill.warn{background:#f6dfe0;color:var(--warn)}
+.now{border:2px solid var(--accent)}
+.tl{list-style:none;margin:0;padding:0}
+.tl li{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.tl li:last-child{border-bottom:0}
+.tl .t{width:92px;flex:none;color:var(--sub);font-size:14px;font-variant-numeric:tabular-nums}
+.tl .class{font-weight:600}
+.tl .task{color:var(--accent)}
+.tl .done{text-decoration:line-through;color:var(--sub)}
+nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;background:none;border-radius:0;padding:10px 0 12px;font-size:12px;color:var(--sub)}
+nav button b{display:block;font-size:20px;line-height:1.2}
+nav button.on{color:var(--accent);font-weight:700}
+.grid{display:grid;grid-template-columns:36px repeat(var(--days),1fr);gap:4px;font-size:12px}
+.grid .h{text-align:center;color:var(--sub);padding:4px 0}
+.grid .cell{background:#fff;border-radius:8px;min-height:58px;padding:4px;text-align:left;font-size:12px;line-height:1.3;overflow:hidden}
+.grid .cell.empty{background:#fbf8f4;border:1px dashed var(--line)}
+.grid .cell small{display:block;color:var(--sub)}
+.seg{display:inline-flex;background:var(--accent-soft);border-radius:12px;padding:3px}
+.seg button{background:none;padding:6px 12px;border-radius:9px}
+.seg button.on{background:#fff;font-weight:600}
+.task-item{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.task-item:last-child{border-bottom:0}
+.bar{height:6px;background:var(--accent-soft);border-radius:99px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--accent)}
+dialog{border:0;border-radius:18px;padding:0;width:min(92vw,480px);color:var(--ink)}
+dialog::backdrop{background:rgba(57,41,31,.35)}
+dialog form{padding:18px}
+.fab{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;font-size:28px;padding:0;background:var(--accent);color:#fff;box-shadow:0 4px 12px rgba(57,41,31,.25);z-index:6}
+.periods .row{margin-bottom:6px}
+.center{text-align:center}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav" class="hidden">
+  <button data-tab="home" class="on"><b>☀</b>きょう</button>
+  <button data-tab="tasks"><b>☰</b>やること</button>
+  <button data-tab="timetable"><b>▦</b>時間割</button>
+  <button data-tab="settings"><b>⚙</b>設定</button>
+</nav>
+<button class="fab hidden" id="fab" aria-label="やることを追加">＋</button>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+<script>
+"use strict";
+/* ---------- 保存 ---------- */
+const KEY = "dayPlanner.v1";
+const DAYS = ["日","月","火","水","木","金","土"];
+const DEFAULT_PERIODS = [["09:20","10:50"],["11:05","12:35"],["13:45","15:15"],["15:30","17:00"],["17:15","18:45"]];
+function blank(){
+  return {
+    setup:false,
+    periods: DEFAULT_PERIODS.map(([s,e])=>({s,e})),
+    capWeekday:60, capHoliday:180,          // 分
+    morningHoliday:"08:00",                  // 休日の朝
+    dayEnd:"22:00",                          // これ以降は提案しない
+    useSat:false,
+    term:"前期",
+    tt:{"前期":{}, "後期":{}},                // tt[term]["1-2"] = {name, room}  (曜日-時限)
+    overrides:{},                            // overrides["2027-01-12"]["2"] = {cancel:true} | {room:"C101"}
+    tasks:[],                                // {id,name,due,est,done,first,created,finished}
+    log:{}                                   // log[date] = {plan:[{id,min}], review:{id:"done"|"some"|"no"}}
+  };
+}
+let S;
+try{ S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)||"{}")); }catch(e){ S = blank(); }
+function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
+
+/* ---------- 時間の道具 ---------- */
+const pad = n => String(n).padStart(2,"0");
+const toMin = hm => { const [h,m]=hm.split(":").map(Number); return h*60+m; };
+const fromMin = m => pad(Math.floor(m/60))+":"+pad(m%60);
+const ymd = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const parseYmd = s => { const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); };
+const daysBetween = (a,b) => Math.round((parseYmd(b)-parseYmd(a))/86400000);
+const nowMin = () => { const d=new Date(); return d.getHours()*60+d.getMinutes(); };
+const fmtDur = m => m>=60 ? (Math.floor(m/60)+"時間"+(m%60? (m%60)+"分":"")) : m+"分";
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid = () => Math.random().toString(36).slice(2,9);
+
+/* その日の授業（上書き込み） */
+function classesOn(date){
+  const dow = parseYmd(date).getDay();
+  const ov = S.overrides[date]||{};
+  const out = [];
+  S.periods.forEach((p,i)=>{
+    const c = S.tt[S.term][dow+"-"+(i+1)];
+    if(!c || !c.name) return;
+    const o = ov[i+1]||{};
+    out.push({period:i+1, name:c.name, room:o.room||c.room||"", s:toMin(p.s), e:toMin(p.e), cancel:!!o.cancel, changed:!!o.room});
+  });
+  return out;
+}
+const isHoliday = date => classesOn(date).filter(c=>!c.cancel).length===0;
+
+/* 空き時間：授業のない時間帯（start〜dayEnd） */
+function freeSlots(date, fromM){
+  const cls = classesOn(date).filter(c=>!c.cancel).sort((a,b)=>a.s-b.s);
+  const end = toMin(S.dayEnd);
+  let start = fromM;
+  if(!isHoliday(date) && cls.length){
+    // 授業がある日は、1限より前は朝の準備と考えて提案しない
+    start = Math.max(start, cls[0].s - 0);
+  } else {
+    start = Math.max(start, toMin(S.morningHoliday));
+  }
+  const slots=[]; let cur=start;
+  for(const c of cls){
+    if(c.e<=cur) continue;
+    if(c.s>cur) slots.push({s:cur,e:c.s});
+    cur=Math.max(cur,c.e+10); // 移動・休憩10分
+  }
+  if(end>cur) slots.push({s:cur,e:end});
+  return slots.filter(x=>x.e-x.s>=15);
+}
+
+/* ---------- 提案のロジック ----------
+   締切から逆算：残り時間 ÷ 残り日数（締切当日は含めない）を今日の分にする。
+   締切が近い順に、1日の上限まで空き時間に詰める。 */
+function todayShare(t, date){
+  const remain = Math.max(0, t.est - t.done);
+  if(!remain) return 0;
+  const left = Math.max(1, daysBetween(date, t.due)); // 今日を含めて締切前日まで
+  const share = Math.ceil(remain/left/15)*15;
+  return Math.min(remain, Math.max(15, share));
+}
+function makePlan(date){
+  const cap = (isHoliday(date) ? S.capHoliday : S.capWeekday) + ((S.log[date]||{}).extra||0);
+  const open = S.tasks.filter(t=>!t.finished).sort((a,b)=>a.due.localeCompare(b.due) || a.created-b.created);
+  const plan=[]; let used=0;
+  for(const t of open){
+    if(used>=cap) break;
+    const m = Math.min(todayShare(t,date), cap-used);
+    if(m<=0) continue;
+    plan.push({id:t.id, min:m}); used+=m;
+  }
+  return plan;
+}
+function getPlan(date){
+  const L = S.log[date] ||= {plan:null, review:{}};
+  // 予定がまだない／やることが増えた日は作り直す（レビュー済みのものは残す）
+  if(!L.plan){ L.plan = makePlan(date); save(); }
+  L.plan = L.plan.filter(p=>S.tasks.some(t=>t.id===p.id));
+  return L;
+}
+function replan(date){
+  const L = S.log[date] ||= {plan:null, review:{}};
+  const kept = (L.plan||[]).filter(p=>L.review[p.id]);
+  const fresh = makePlan(date).filter(p=>!kept.some(k=>k.id===p.id));
+  L.plan = kept.concat(fresh); save();
+}
+/* 時間割に当てはめる */
+function schedule(date, plan, fromM){
+  const slots = freeSlots(date, fromM).map(x=>({...x}));
+  const out=[];
+  for(const p of plan){
+    let need=p.min;
+    for(const sl of slots){
+      if(need<=0) break;
+      const room = sl.e - sl.s; if(room<15) continue;
+      const take = Math.min(need, room);
+      out.push({id:p.id, s:sl.s, e:sl.s+take}); sl.s+=take+5; need-=take;
+    }
+    if(need>0) out.push({id:p.id, s:null, e:null, min:need});
+  }
+  return out;
+}
+
+/* ---------- 画面 ---------- */
+let tab="home", swapIdx=0;
+const $app = document.getElementById("app");
+
+function render(){
+  document.getElementById("nav").classList.toggle("hidden", !S.setup);
+  document.getElementById("fab").classList.toggle("hidden", !S.setup || tab==="settings" || tab==="timetable");
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on", b.dataset.tab===tab));
+  if(!S.setup) return renderSetup();
+  ({home:renderHome, tasks:renderTasks, timetable:renderTimetable, settings:renderSettings})[tab]();
+}
+
+/* 初回設定 */
+function periodsEditor(){
+  return `<div class="periods" id="periods">${S.periods.map((p,i)=>`
+    <div class="row"><span style="width:40px">${i+1}限</span>
+      <input type="time" data-p="${i}" data-k="s" value="${p.s}"> 〜
+      <input type="time" data-p="${i}" data-k="e" value="${p.e}">
+      ${S.periods.length>1?`<button type="button" class="ghost small" data-delp="${i}">×</button>`:""}
+    </div>`).join("")}
+    ${S.periods.length<8?`<button type="button" class="small" id="addP">＋ 時限を追加</button>`:""}
+  </div>`;
+}
+function bindPeriods(){
+  $app.querySelectorAll("#periods input").forEach(el=>el.onchange=()=>{S.periods[el.dataset.p][el.dataset.k]=el.value; save();});
+  $app.querySelectorAll("[data-delp]").forEach(el=>el.onclick=()=>{S.periods.splice(+el.dataset.delp,1); save(); render();});
+  const a=$app.querySelector("#addP"); if(a) a.onclick=()=>{const l=S.periods[S.periods.length-1]; const s=toMin(l?l.e:"09:00")+15; S.periods.push({s:fromMin(s),e:fromMin(s+90)}); save(); render();};
+}
+function capFields(){
+  return `
+  <label>授業がある日に、やることに使える時間（上限）</label>
+  <select id="capW">${[30,45,60,90,120,180].map(m=>`<option value="${m}" ${S.capWeekday==m?"selected":""}>${fmtDur(m)}</option>`).join("")}</select>
+  <label>休みの日に使える時間（上限）</label>
+  <select id="capH">${[60,90,120,180,240,300,360].map(m=>`<option value="${m}" ${S.capHoliday==m?"selected":""}>${fmtDur(m)}</option>`).join("")}</select>
+  <label>休みの日、何時から動く？</label>
+  <input type="time" id="mH" value="${S.morningHoliday}">
+  <label>何時以降は提案しない？</label>
+  <input type="time" id="dE" value="${S.dayEnd}">
+  <label><input type="checkbox" id="sat" style="width:auto" ${S.useSat?"checked":""}> 土曜にも授業がある</label>`;
+}
+function bindCap(){
+  const g=id=>$app.querySelector("#"+id);
+  g("capW").onchange=e=>{S.capWeekday=+e.target.value; save();};
+  g("capH").onchange=e=>{S.capHoliday=+e.target.value; save();};
+  g("mH").onchange=e=>{S.morningHoliday=e.target.value; save();};
+  g("dE").onchange=e=>{S.dayEnd=e.target.value; save();};
+  g("sat").onchange=e=>{S.useSat=e.target.checked; save();};
+}
+function renderSetup(){
+  $app.innerHTML = `
+  <h1>はじめに</h1>
+  <p class="muted">予定を自分で立てなくても、今日やる分をこのアプリが決めます。最初に少しだけ教えてください。あとから設定で変えられます。</p>
+  <div class="card"><h2 style="margin-top:0">学校の時限</h2>${periodsEditor()}</div>
+  <div class="card"><h2 style="margin-top:0">1日の使い方</h2>${capFields()}</div>
+  <button class="primary" style="width:100%" id="go">時間割を入れる</button>`;
+  bindPeriods(); bindCap();
+  $app.querySelector("#go").onclick=()=>{S.setup=true; save(); tab="timetable"; render();};
+}
+
+/* きょう */
+function renderHome(){
+  const today = ymd(new Date()), nm = nowMin();
+  const cls = classesOn(today);
+  const live = cls.filter(c=>!c.cancel);
+  const cur = live.find(c=>c.s<=nm && nm<c.e);
+  const nxt = live.find(c=>c.s>nm);
+  let nextHtml;
+  if(cur){
+    nextHtml = `<div class="muted">いま：${cur.period}限 ${esc(cur.name)}（あと${fmtDur(cur.e-nm)}）</div>`+
+      (nxt?`<div class="muted" style="margin-top:6px">次</div><div class="big">${nxt.period}限 ${esc(nxt.name)}</div><div class="room">${esc(nxt.room)||"教室未登録"}</div><div class="muted">${fromMin(nxt.s)}から ${nxt.changed?'<span class="pill warn">教室変更</span>':""}</div>`
+          :`<div class="big" style="margin-top:6px">今日はこれで最後</div>`);
+  } else if(nxt){
+    nextHtml = `<div class="muted">次の授業 ・ あと${fmtDur(nxt.s-nm)}</div><div class="big">${nxt.period}限 ${esc(nxt.name)}</div><div class="room">${esc(nxt.room)||"教室未登録"}</div><div class="muted">${fromMin(nxt.s)}〜${fromMin(nxt.e)} ${nxt.changed?'<span class="pill warn">教室変更</span>':""}</div>`;
+  } else {
+    nextHtml = `<div class="big">${live.length?"今日の授業は終わり":"今日は授業なし"}</div><div class="muted">${live.length?"おつかれさま":"休みの日モード（上限 "+fmtDur(S.capHoliday)+"）"}</div>`;
+  }
+
+  const L = getPlan(today);
+  const pending = L.plan.filter(p=>!L.review[p.id]);
+  const sched = schedule(today, pending, nm);
+  const one = pending.length ? pending[swapIdx % pending.length] : null;
+  const t1 = one && S.tasks.find(t=>t.id===one.id);
+  const oneHtml = t1 ? `
+    <div class="card now">
+      <div class="muted">いまやる1つ</div>
+      <div class="big">${esc(t1.name)}</div>
+      <div class="muted">${t1.first?`まず：${esc(t1.first)}（5分だけでOK）`:"まずは5分だけ手をつける"}</div>
+      <div class="row wrap" style="margin-top:12px">
+        <button class="primary grow" data-rev="${t1.id}" data-v="done">できた</button>
+        <button class="grow" data-rev="${t1.id}" data-v="some">ちょっとやった</button>
+        ${pending.length>1?`<button class="ghost" id="swap">別のにする</button>`:""}
+      </div>
+      <div class="muted" style="margin-top:8px">今日の分 ${fmtDur(one.min)} ・ 締切 ${dueLabel(t1.due,today)}</div>
+    </div>`
+    : `<div class="card center"><div class="big">${S.tasks.some(t=>!t.finished)?"今日の分はおしまい":"やることはまだありません"}</div>
+       <div class="muted">${S.tasks.some(t=>!t.finished)?"えらい。あとは休んでOK":"右下の＋から、思いついたことを放り込むだけでOK"}</div></div>`;
+
+  // タイムライン
+  const items = [];
+  cls.forEach(c=>items.push({s:c.s, html:`<li><span class="t">${fromMin(c.s)}–${fromMin(c.e)}</span><span class="class ${c.cancel?"done":""}">${c.period}限 ${esc(c.name)} <span class="muted">${esc(c.room)}</span>${c.cancel?' <span class="pill">休講</span>':""}</span></li>`}));
+  sched.forEach(x=>{ const t=S.tasks.find(t=>t.id===x.id); items.push({s:x.s??99999, html:`<li><span class="t">${x.s!=null?fromMin(x.s)+"–"+fromMin(x.e):"時間外"}</span><span class="task">${esc(t.name)}${x.s==null?" ("+fmtDur(x.min)+")":""}</span></li>`});});
+  L.plan.filter(p=>L.review[p.id]).forEach(p=>{const t=S.tasks.find(t=>t.id===p.id); items.push({s:99998, html:`<li><span class="t">済</span><span class="done">${esc(t.name)}</span></li>`});});
+  items.sort((a,b)=>a.s-b.s);
+
+  // 上限に入りきらず、締切が近いもの
+  const short = S.tasks.filter(t=>!t.finished && daysBetween(today,t.due)<=2 && !L.plan.some(p=>p.id===t.id && p.min>=todayShare(t,today)));
+  const warnHtml = short.length ? `<div class="card" style="border:1px solid #f0c9cb"><span class="pill warn">このままだと間に合わないかも</span>
+    <div style="margin-top:6px">${short.map(t=>esc(t.name)).join("、")}</div>
+    <div class="muted">1日の上限（${fmtDur(isHoliday(today)?S.capHoliday:S.capWeekday)}）に入りきっていません。</div>
+    <div class="row" style="margin-top:8px"><button class="small" id="capUp">今日だけ30分ふやす</button></div></div>` : "";
+  const showReview = nm >= toMin("19:00") && pending.length;
+  $app.innerHTML = `
+    <div class="row"><h1 class="grow">${parseYmd(today).getMonth()+1}月${parseYmd(today).getDate()}日（${DAYS[parseYmd(today).getDay()]}）</h1>
+      ${cls.length?`<button class="ghost small" id="ov">休講・教室変更</button>`:""}</div>
+    <div class="card next">${nextHtml}</div>
+    ${oneHtml}
+    ${warnHtml}
+    ${showReview?reviewCard(pending):""}
+    <h2>きょうの流れ</h2>
+    <div class="card">${items.length?`<ul class="tl">${items.map(i=>i.html).join("")}</ul>`:'<div class="muted">予定はありません</div>'}
+      <div class="row" style="margin-top:8px"><button class="ghost small" id="replan">提案を作り直す</button></div></div>`;
+  $app.querySelectorAll("[data-rev]").forEach(b=>b.onclick=()=>review(today,b.dataset.rev,b.dataset.v));
+  const sw=$app.querySelector("#swap"); if(sw) sw.onclick=()=>{swapIdx++; render();};
+  $app.querySelector("#replan").onclick=()=>{replan(today); swapIdx=0; render();};
+  const cu=$app.querySelector("#capUp"); if(cu) cu.onclick=()=>{ L.extra=(L.extra||0)+30; replan(today); render(); };
+  const ov=$app.querySelector("#ov"); if(ov) ov.onclick=()=>overrideDialog(today);
+}
+function reviewCard(pending){
+  return `<div class="card"><div class="muted">きょうのふりかえり（1タップ）</div>${pending.map(p=>{const t=S.tasks.find(t=>t.id===p.id);return `
+    <div class="task-item"><div class="grow">${esc(t.name)}</div>
+    <button class="small" data-rev="${t.id}" data-v="done">できた</button>
+    <button class="small" data-rev="${t.id}" data-v="some">少し</button>
+    <button class="small" data-rev="${t.id}" data-v="no">できず</button></div>`;}).join("")}
+    <div class="muted" style="margin-top:6px">できなかった分は、明日以降に自動で配り直します。</div></div>`;
+}
+function review(date,id,v){
+  const L=S.log[date]; const p=L.plan.find(p=>p.id===id); const t=S.tasks.find(t=>t.id===id);
+  L.review[id]=v;
+  const add = v==="done"?p.min : v==="some"?Math.ceil(p.min/2/15)*15 : 0;
+  t.done = Math.min(t.est, t.done+add);
+  if(t.done>=t.est) t.finished = true;
+  swapIdx=0; save(); render();
+}
+function dueLabel(due,today){
+  const d=daysBetween(today,due);
+  const s=`${parseYmd(due).getMonth()+1}/${parseYmd(due).getDate()}`;
+  if(d<0) return `<span class="pill warn">${s}（過ぎてる）</span>`;
+  if(d===0) return `<span class="pill warn">${s}（今日）</span>`;
+  if(d<=2) return `<span class="pill warn">${s}（あと${d}日）</span>`;
+  return `${s}（あと${d}日）`;
+}
+
+/* やること */
+function renderTasks(){
+  const today=ymd(new Date());
+  const open=S.tasks.filter(t=>!t.finished).sort((a,b)=>a.due.localeCompare(b.due));
+  const done=S.tasks.filter(t=>t.finished).sort((a,b)=>b.due.localeCompare(a.due)).slice(0,10);
+  $app.innerHTML=`<h1>やること</h1>
+    <p class="muted">思いついたら＋で放り込むだけ。毎日の分はアプリが締切から逆算します。</p>
+    <div class="card">${open.length?open.map(t=>`
+      <div class="task-item"><div class="grow" data-edit="${t.id}" style="cursor:pointer">
+        <div><b>${esc(t.name)}</b></div>
+        <div class="muted">締切 ${dueLabel(t.due,today)} ・ 目安 ${fmtDur(t.est)} ・ 1日あたり ${fmtDur(todayShare(t,today))}</div>
+        <div class="bar"><i style="width:${Math.round(t.done/t.est*100)}%"></i></div></div>
+        <button class="small" data-fin="${t.id}">完了</button></div>`).join(""):'<div class="muted">まだありません</div>'}</div>
+    ${done.length?`<h2>終わったもの</h2><div class="card">${done.map(t=>`<div class="task-item"><div class="grow done" style="text-decoration:line-through;color:var(--sub)">${esc(t.name)}</div><button class="ghost small" data-undo="${t.id}">戻す</button></div>`).join("")}</div>`:""}`;
+  $app.querySelectorAll("[data-edit]").forEach(el=>el.onclick=()=>taskDialog(S.tasks.find(t=>t.id===el.dataset.edit)));
+  $app.querySelectorAll("[data-fin]").forEach(el=>el.onclick=()=>{const t=S.tasks.find(t=>t.id===el.dataset.fin); t.finished=true; t.done=t.est; save(); render();});
+  $app.querySelectorAll("[data-undo]").forEach(el=>el.onclick=()=>{const t=S.tasks.find(t=>t.id===el.dataset.undo); t.finished=false; save(); render();});
+}
+
+/* 時間割 */
+function renderTimetable(){
+  const days = S.useSat?[1,2,3,4,5,6]:[1,2,3,4,5];
+  $app.innerHTML=`<div class="row"><h1 class="grow">時間割</h1>
+    <div class="seg">${["前期","後期"].map(t=>`<button data-term="${t}" class="${S.term===t?"on":""}">${t}</button>`).join("")}</div></div>
+    <p class="muted">マスをタップして科目と教室を入れてください。表示中の学期（${S.term}）が「きょう」に使われます。</p>
+    <div class="grid" style="--days:${days.length}">
+      <div></div>${days.map(d=>`<div class="h">${DAYS[d]}</div>`).join("")}
+      ${S.periods.map((p,i)=>`<div class="h" style="padding-top:10px">${i+1}<br><small>${p.s}</small></div>`+days.map(d=>{const c=S.tt[S.term][d+"-"+(i+1)];
+        return `<button class="cell ${c&&c.name?"":"empty"}" data-cell="${d}-${i+1}">${c&&c.name?`${esc(c.name)}<small>${esc(c.room)}</small>`:""}</button>`;}).join("")).join("")}
+    </div>
+    <div class="row" style="margin-top:12px"><button class="ghost small" id="copy">${S.term==="前期"?"後期":"前期"}の時間割をここにコピー</button></div>`;
+  $app.querySelectorAll("[data-term]").forEach(b=>b.onclick=()=>{S.term=b.dataset.term; save(); render();});
+  $app.querySelectorAll("[data-cell]").forEach(b=>b.onclick=()=>cellDialog(b.dataset.cell));
+  $app.querySelector("#copy").onclick=()=>{const other=S.term==="前期"?"後期":"前期"; S.tt[S.term]=JSON.parse(JSON.stringify(S.tt[other])); save(); render();};
+}
+
+/* 設定 */
+function renderSettings(){
+  $app.innerHTML=`<h1>設定</h1>
+    <div class="card"><h2 style="margin-top:0">学校の時限</h2>${periodsEditor()}</div>
+    <div class="card"><h2 style="margin-top:0">1日の使い方</h2>${capFields()}</div>
+    <div class="card"><h2 style="margin-top:0">通知</h2><div class="muted">朝・空きコマ・締切前日の通知は次の段階で追加します（1日3回まで、種類ごとにオフ可）。</div></div>
+    <div class="card"><h2 style="margin-top:0">データ</h2>
+      <div class="muted">データはこの端末の中だけに保存されています。</div>
+      <div class="row" style="margin-top:8px"><button class="small" id="exp">書き出し</button><button class="small" id="imp">読み込み</button><button class="ghost small" id="reset" style="color:var(--warn)">全部消す</button></div></div>`;
+  bindPeriods(); bindCap();
+  $app.querySelector("#exp").onclick=()=>{const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:"application/json"})); a.download="day-planner-"+ymd(new Date())+".json"; a.click();};
+  $app.querySelector("#imp").onclick=()=>{const i=document.createElement("input"); i.type="file"; i.accept=".json"; i.onchange=async()=>{try{S=Object.assign(blank(),JSON.parse(await i.files[0].text())); save(); render();}catch(e){}}; i.click();};
+  $app.querySelector("#reset").onclick=()=>openDlg(`<h2 style="margin-top:0">全部消しますか？</h2><p class="muted">時間割・やること・設定がすべて消えます。</p>
+    <div class="row"><button value="cancel" class="grow">やめる</button><button value="ok" class="grow" style="background:var(--warn);color:#fff">消す</button></div>`,
+    v=>{if(v==="ok"){S=blank(); save(); tab="home"; render();}});
+}
+
+/* ---------- ダイアログ ---------- */
+const dlg=document.getElementById("dlg"), dlgForm=document.getElementById("dlgForm");
+function openDlg(html, onClose){
+  dlgForm.innerHTML=html; dlg.returnValue=""; dlg.showModal();
+  dlg.onclose=()=>onClose&&onClose(dlg.returnValue, dlgForm.elements);
+  const f=dlgForm.querySelector("input,textarea"); if(f) setTimeout(()=>f.focus(),50);
+}
+function taskDialog(t){
+  const today=ymd(new Date());
+  const def=new Date(); def.setDate(def.getDate()+7);
+  openDlg(`<h2 style="margin-top:0">${t?"やることを編集":"やることを放り込む"}</h2>
+    <label>なにを</label><input name="name" required value="${esc(t?.name)}" placeholder="例：英語のレポート">
+    <label>締切</label><input name="due" type="date" required min="${today}" value="${t?.due||ymd(def)}">
+    <label>かかりそうな時間（だいたいでOK）</label>
+    <select name="est">${[15,30,60,90,120,180,240,360,480,600].map(m=>`<option value="${m}" ${(t?.est||60)==m?"selected":""}>${fmtDur(m)}</option>`).join("")}</select>
+    <label>最初の一歩（任意・5分でできること）</label><input name="first" value="${esc(t?.first)}" placeholder="例：課題のページを開いて見出しだけ書く">
+    <div class="row" style="margin-top:16px">
+      ${t?`<button value="del" class="ghost" style="color:var(--warn)" formnovalidate>削除</button>`:""}
+      <span class="grow"></span><button value="cancel" formnovalidate>やめる</button><button value="ok" class="primary">保存</button></div>`,
+  (v,f)=>{
+    if(v==="del"){ S.tasks=S.tasks.filter(x=>x!==t); save(); render(); return; }
+    if(v!=="ok") return;
+    const d={name:f.name.value.trim(), due:f.due.value, est:+f.est.value, first:f.first.value.trim()};
+    if(!d.name||!d.due) return;
+    if(t) Object.assign(t,d); else S.tasks.push({id:uid(), done:0, finished:false, created:Date.now(), ...d});
+    replan(ymd(new Date())); render();
+  });
+}
+function cellDialog(key){
+  const [d,p]=key.split("-"); const c=S.tt[S.term][key]||{};
+  openDlg(`<h2 style="margin-top:0">${S.term} ${DAYS[d]}曜 ${p}限</h2>
+    <label>科目</label><input name="name" value="${esc(c.name)}">
+    <label>教室</label><input name="room" value="${esc(c.room)}" placeholder="例：B203">
+    <div class="row" style="margin-top:16px">${c.name?`<button value="del" class="ghost" style="color:var(--warn)">消す</button>`:""}
+      <span class="grow"></span><button value="cancel">やめる</button><button value="ok" class="primary">保存</button></div>`,
+  (v,f)=>{
+    if(v==="del") delete S.tt[S.term][key];
+    else if(v==="ok"){ const name=f.name.value.trim(); if(name) S.tt[S.term][key]={name, room:f.room.value.trim()}; else delete S.tt[S.term][key]; }
+    else return;
+    save(); render();
+  });
+}
+function overrideDialog(date){
+  const cls=classesOn(date); const ov=S.overrides[date]||{};
+  openDlg(`<h2 style="margin-top:0">今日だけの変更</h2>
+    ${cls.map(c=>`<div class="task-item"><div class="grow"><b>${c.period}限 ${esc(c.name)}</b>
+      <label style="margin-top:4px"><input type="checkbox" name="c${c.period}" style="width:auto" ${ov[c.period]?.cancel?"checked":""}> 休講</label>
+      <input name="r${c.period}" placeholder="教室変更（空なら通常 ${esc(S.tt[S.term][parseYmd(date).getDay()+"-"+c.period]?.room||"")}）" value="${esc(ov[c.period]?.room)}"></div></div>`).join("")}
+    <div class="row" style="margin-top:16px"><span class="grow"></span><button value="cancel">やめる</button><button value="ok" class="primary">保存</button></div>`,
+  (v,f)=>{
+    if(v!=="ok") return;
+    const o={};
+    cls.forEach(c=>{const x={}; if(f["c"+c.period].checked) x.cancel=true; const r=f["r"+c.period].value.trim(); if(r) x.room=r; if(Object.keys(x).length) o[c.period]=x;});
+    if(Object.keys(o).length) S.overrides[date]=o; else delete S.overrides[date];
+    replan(date); render();
+  });
+}
+
+/* ---------- 起動 ---------- */
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab; swapIdx=0; render(); scrollTo(0,0);});
+document.getElementById("fab").onclick=()=>taskDialog(null);
+// 古い記録を掃除（30日より前）
+(()=>{const lim=new Date(); lim.setDate(lim.getDate()-30); const l=ymd(lim);
+  for(const k of Object.keys(S.log)) if(k<l) delete S.log[k];
+  for(const k of Object.keys(S.overrides)) if(k<l) delete S.overrides[k]; save();})();
+render();
+setInterval(()=>{ if(tab==="home" && !dlg.open) render(); }, 60000);
+if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
