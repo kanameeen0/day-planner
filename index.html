@@ -66,6 +66,14 @@ dialog::backdrop{background:rgba(57,41,31,.35)}
 dialog form{padding:18px}
 .fab{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;font-size:28px;padding:0;background:var(--accent);color:#fff;box-shadow:0 4px 12px rgba(57,41,31,.25);z-index:6}
 .periods .row{margin-bottom:6px}
+.clock{display:block;margin:0 auto;width:100%;max-width:300px}
+.clock .seg{fill:none;stroke-width:26;cursor:pointer;transition:stroke-width .2s}
+.clock .seg.sel{stroke-width:34}
+.clock.anim .seg{animation:draw .9s ease-out both}
+@keyframes draw{from{stroke-dasharray:0 9999}}
+.clock text{pointer-events:none}
+.legend{display:flex;gap:14px;justify-content:center;font-size:12px;color:var(--sub);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .center{text-align:center}
 .hidden{display:none!important}
 </style>
@@ -326,13 +334,52 @@ function renderHome(){
     ${warnHtml}
     ${showReview?reviewCard(pending):""}
     <h2>きょうの流れ</h2>
+    <div class="card">${clockChart(cls, sched, [], nm)}</div>
     <div class="card">${items.length?`<ul class="tl">${items.map(i=>i.html).join("")}</ul>`:'<div class="muted">予定はありません</div>'}
       <div class="row" style="margin-top:8px"><button class="ghost small" id="replan">提案を作り直す</button></div></div>`;
   $app.querySelectorAll("[data-rev]").forEach(b=>b.onclick=()=>review(today,b.dataset.rev,b.dataset.v));
   const sw=$app.querySelector("#swap"); if(sw) sw.onclick=()=>{swapIdx++; render();};
   $app.querySelector("#replan").onclick=()=>{replan(today); swapIdx=0; render();};
   const cu=$app.querySelector("#capUp"); if(cu) cu.onclick=()=>{ L.extra=(L.extra||0)+30; replan(today); render(); };
+  $app.querySelectorAll(".clock .seg").forEach(el=>el.onclick=()=>{clockSel = clockSel===el.dataset.key?null:el.dataset.key; render();});
   const ov=$app.querySelector("#ov"); if(ov) ov.onclick=()=>overrideDialog(today);
+}
+
+/* 1日の円グラフ（24時間、上が0時） */
+let clockAnimated=false, clockSel=null;
+function clockChart(cls, sched, doneIds, nm){
+  const R=110, C=2*Math.PI*R, cx=150, cy=150;
+  const arc=(s,e,color,key,label)=>{const len=Math.max(0,(e-s)/1440*C);
+    return `<circle class="seg ${clockSel===key?"sel":""}" data-key="${key}" data-label="${esc(label)}" cx="${cx}" cy="${cy}" r="${R}" stroke="${color}"
+      stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-s/1440*C}" transform="rotate(-90 ${cx} ${cy})"/>`;};
+  const segs=[];
+  cls.forEach(c=>segs.push({s:c.s,e:c.e,color:c.cancel?"#d9cfc5":"#39291F",key:"c"+c.period,label:`${fromMin(c.s)}–${fromMin(c.e)}|${c.period}限 ${c.name}|${c.room}${c.cancel?"（休講）":""}`}));
+  sched.filter(x=>x.s!=null).forEach((x,i)=>{const t=S.tasks.find(t=>t.id===x.id); segs.push({s:x.s,e:x.e,color:"#C99A6E",key:"t"+i,label:`${fromMin(x.s)}–${fromMin(x.e)}|${t.name}|やること`});});
+  const ang=m=>m/1440*2*Math.PI-Math.PI/2;
+  const ticks=[0,3,6,9,12,15,18,21].map(h=>{const a=ang(h*60), r1=R+20, x=cx+Math.cos(a)*r1, y=cy+Math.sin(a)*r1;
+    return `<text x="${x}" y="${y+4}" text-anchor="middle" font-size="${h%6?10:12}" fill="#7a6a5e" font-weight="${h%6?400:700}">${h}</text>`;}).join("");
+  const sel=segs.find(x=>x.key===clockSel);
+  let center;
+  if(sel){ const [t,l,r]=sel.label.split("|"); const cut=x=>x.length>9?x.slice(0,9)+"…":x;
+    center=`<text x="${cx}" y="${cy-18}" text-anchor="middle" font-size="12" fill="#7a6a5e">${esc(t)}</text><text x="${cx}" y="${cy+4}" text-anchor="middle" font-size="16" font-weight="700" fill="#39291F">${esc(cut(l))}</text><text x="${cx}" y="${cy+26}" text-anchor="middle" font-size="14" fill="#79563F">${esc(r)}</text>`; }
+  else { const free=freeSlots(ymd(new Date()), nm).reduce((a,x)=>a+x.e-x.s,0);
+    center=`<text x="${cx}" y="${cy-2}" text-anchor="middle" font-size="28" font-weight="800" fill="#39291F">${fromMin(nm)}</text><text x="${cx}" y="${cy+20}" text-anchor="middle" font-size="12" fill="#7a6a5e">このあと空き ${fmtDur(free)}</text>`; }
+  // 過ぎた時間は薄く
+  const past=nm/1440*C;
+  const a=ang(nm), hx=cx+Math.cos(a)*(R+14), hy=cy+Math.sin(a)*(R+14);
+  const html=`<svg class="clock ${clockAnimated?"":"anim"}" viewBox="0 0 300 300" role="img" aria-label="1日の円グラフ">
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#efe5da" stroke-width="26"/>
+    ${segs.map(x=>arc(x.s,x.e,x.color,x.key,x.label)).join("")}
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(248,243,237,.55)" stroke-width="27" stroke-dasharray="${past} ${C-past}" transform="rotate(-90 ${cx} ${cy})" pointer-events="none"/>
+    ${ticks}
+    <line x1="${cx}" y1="${cy}" x2="${hx}" y2="${hy}" stroke="#B84247" stroke-width="2.5" stroke-linecap="round" opacity=".9"/>
+    <circle cx="${hx}" cy="${hy}" r="5" fill="#B84247"/>
+    <circle cx="${cx}" cy="${cy}" r="72" fill="#fff" pointer-events="none"/>
+    ${center}
+  </svg>
+  <div class="legend"><span><i style="background:#39291F"></i>授業</span><span><i style="background:#C99A6E"></i>やること</span><span><i style="background:#efe5da"></i>空き</span><span><i style="background:#B84247;border-radius:50%"></i>いま</span></div>`;
+  clockAnimated=true;
+  return html;
 }
 function reviewCard(pending){
   return `<div class="card"><div class="muted">きょうのふりかえり（1タップ）</div>${pending.map(p=>{const t=S.tasks.find(t=>t.id===p.id);return `
