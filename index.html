@@ -103,6 +103,9 @@ function blank(){
     capWeekday:60, capHoliday:180,          // 分
     morningHoliday:"08:00",                  // 休日の朝
     dayEnd:"22:00",                          // これ以降は提案しない
+    clockFrom:7, clockTo:24,                 // 円グラフの範囲（起きている時間）
+    habits:[],                               // 毎日のチェック {id,name}
+    checks:{},                               // checks[date] = {key:true}
     useSat:false,
     term:"前期",
     tt:{"前期":{}, "後期":{}},                // tt[term]["1-2"] = {name, room}  (曜日-時限)
@@ -253,6 +256,9 @@ function capFields(){
   <input type="time" id="mH" value="${S.morningHoliday}">
   <label>何時以降は提案しない？</label>
   <input type="time" id="dE" value="${S.dayEnd}">
+  <label>円グラフに出す時間（起きている時間）</label>
+  <div class="row"><select id="cF">${Array.from({length:13},(_,h)=>`<option value="${h}" ${S.clockFrom==h?"selected":""}>${h}時</option>`).join("")}</select>〜
+  <select id="cT">${Array.from({length:13},(_,i)=>i+16).map(h=>`<option value="${h}" ${S.clockTo==h?"selected":""}>${h}時</option>`).join("")}</select></div>
   <label><input type="checkbox" id="sat" style="width:auto" ${S.useSat?"checked":""}> 土曜にも授業がある</label>`;
 }
 function bindCap(){
@@ -261,6 +267,8 @@ function bindCap(){
   g("capH").onchange=e=>{S.capHoliday=+e.target.value; save();};
   g("mH").onchange=e=>{S.morningHoliday=e.target.value; save();};
   g("dE").onchange=e=>{S.dayEnd=e.target.value; save();};
+  g("cF").onchange=e=>{S.clockFrom=+e.target.value; save();};
+  g("cT").onchange=e=>{S.clockTo=+e.target.value; save();};
   g("sat").onchange=e=>{S.useSat=e.target.checked; save();};
 }
 function renderSetup(){
@@ -333,6 +341,7 @@ function renderHome(){
     ${oneHtml}
     ${warnHtml}
     ${showReview?reviewCard(pending):""}
+    ${checkCard(today, cls, L)}
     <h2>きょうの流れ</h2>
     <div class="card">${clockChart(cls, sched, [], nm)}</div>
     <div class="card">${items.length?`<ul class="tl">${items.map(i=>i.html).join("")}</ul>`:'<div class="muted">予定はありません</div>'}
@@ -341,17 +350,20 @@ function renderHome(){
   const sw=$app.querySelector("#swap"); if(sw) sw.onclick=()=>{swapIdx++; render();};
   $app.querySelector("#replan").onclick=()=>{replan(today); swapIdx=0; render();};
   const cu=$app.querySelector("#capUp"); if(cu) cu.onclick=()=>{ L.extra=(L.extra||0)+30; replan(today); render(); };
+  bindChecks(today);
   $app.querySelectorAll(".clock .wedge").forEach(el=>el.onclick=()=>{clockSel = clockSel===el.dataset.key?null:el.dataset.key; render();});
   const ov=$app.querySelector("#ov"); if(ov) ov.onclick=()=>overrideDialog(today);
 }
 
-/* 1日の円グラフ（24時間、上が0時。小学校の「1日の生活」みたいなパイ型） */
+/* 1日の円グラフ（起きている時間を1周、上が起きる時刻。小学校の「1日の生活」みたいなパイ型） */
 let clockAnimated=false, clockSel=null;
 function clockChart(cls, sched, doneIds, nm){
   const R=128, cx=160, cy=160;
-  const ang=m=>m/1440*2*Math.PI-Math.PI/2;
+  const F=S.clockFrom*60, T=S.clockTo*60, span=T-F;
+  const clip=m=>Math.min(T,Math.max(F,m));
+  const ang=m=>(clip(m)-F)/span*2*Math.PI-Math.PI/2;
   const pt=(m,r)=>[cx+Math.cos(ang(m))*r, cy+Math.sin(ang(m))*r];
-  const wedge=(s,e)=>{const [x1,y1]=pt(s,R),[x2,y2]=pt(e,R); return `M${cx},${cy} L${x1},${y1} A${R},${R} 0 ${e-s>720?1:0} 1 ${x2},${y2} Z`;};
+  const wedge=(s,e)=>{const [x1,y1]=pt(s,R),[x2,y2]=pt(e,R); return `M${cx},${cy} L${x1},${y1} A${R},${R} 0 ${(clip(e)-clip(s))>span/2?1:0} 1 ${x2},${y2} Z`;};
   const segs=[];
   cls.forEach(c=>segs.push({s:c.s,e:c.e,fill:c.cancel?"#e4dbd2":"#5b4334",ink:"#fff",key:"c"+c.period,
     title:`${c.period}限 ${c.name}`, short:c.name, sub:c.room+(c.cancel?"（休講）":""), time:`${fromMin(c.s)}–${fromMin(c.e)}`}));
@@ -359,18 +371,18 @@ function clockChart(cls, sched, doneIds, nm){
     segs.push({s:x.s,e:x.e,fill:"#E9B980",ink:"#39291F",key:"t"+i,title:t.name,short:t.name,sub:"やること",time:`${fromMin(x.s)}–${fromMin(x.e)}`});});
   // 1時間ごとの目盛り
   let ticks="";
-  for(let h=0;h<24;h++){const [x1,y1]=pt(h*60,R),[x2,y2]=pt(h*60,R+(h%3?5:9));
-    ticks+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#b9a999" stroke-width="${h%3?1:1.6}"/>`;
-    if(h%3===0){const [tx,ty]=pt(h*60,R+18); ticks+=`<text x="${tx}" y="${ty+4}" text-anchor="middle" font-size="12" font-weight="${h%6?500:800}" fill="#5f4f44">${h}</text>`;}}
+  for(let h=S.clockFrom;h<S.clockTo;h++){const big=h%3===0||h===S.clockFrom; const [x1,y1]=pt(h*60,R),[x2,y2]=pt(h*60,R+(big?9:5));
+    ticks+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#b9a999" stroke-width="${big?1.6:1}"/>`;
+    const [tx,ty]=pt(h*60,R+18); ticks+=`<text x="${tx}" y="${ty+4}" text-anchor="middle" font-size="${big?12:10}" font-weight="${big?800:400}" fill="${big?"#5f4f44":"#a99888"}">${h===S.clockFrom&&S.clockTo===24?h+"/24":h}</text>`;}
   // 区切り線（毎時、薄く）
   let spokes="";
-  for(let h=0;h<24;h++){const [x,y]=pt(h*60,R); spokes+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#f1ebe4" stroke-width="1"/>`;}
+  for(let h=S.clockFrom;h<S.clockTo;h++){const [x,y]=pt(h*60,R); spokes+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#f1ebe4" stroke-width="1"/>`;}
   // 扇の中の文字：45分以上の扇だけ、扇の真ん中に縦に近い向きで置く
-  const label=x=>{const len=x.e-x.s; if(len<45) return "";
+  const label=x=>{const len=x.e-x.s; if(len<40) return "";
     const mid=(x.s+x.e)/2, [lx,ly]=pt(mid,R*0.66);
     const max=len>=80?5:3; const t=x.short.length>max?x.short.slice(0,max)+"…":x.short;
     return `<text x="${lx}" y="${ly+4}" text-anchor="middle" font-size="12" font-weight="700" fill="${x.ink}">${esc(t)}</text>`;};
-  const [hx,hy]=pt(nm,R+4);
+  const [hx,hy]=pt(nm,R+4); const handOn = nm>=F && nm<T;
   const sel=segs.find(x=>x.key===clockSel);
   const html=`<svg class="clock ${clockAnimated?"":"anim"}" viewBox="0 0 320 320" role="img" aria-label="1日の円グラフ">
     <circle cx="${cx}" cy="${cy}" r="${R}" fill="#fff" stroke="#d8ccc0" stroke-width="1.5"/>
@@ -378,7 +390,7 @@ function clockChart(cls, sched, doneIds, nm){
     ${segs.map(x=>`<path class="wedge ${clockSel===x.key?"sel":""}" data-key="${x.key}" d="${wedge(x.s,x.e)}" fill="${x.fill}" stroke="#fff" stroke-width="1.5"/>`).join("")}
     ${segs.map(label).join("")}
     ${ticks}
-    <line x1="${cx}" y1="${cy}" x2="${hx}" y2="${hy}" stroke="#B84247" stroke-width="3" stroke-linecap="round"/>
+    ${handOn?`<line x1="${cx}" y1="${cy}" x2="${hx}" y2="${hy}" stroke="#B84247" stroke-width="3" stroke-linecap="round"/>`:""}
     <circle cx="${cx}" cy="${cy}" r="30" fill="#fff" stroke="#B84247" stroke-width="2" pointer-events="none"/>
     <text x="${cx}" y="${cy+5}" text-anchor="middle" font-size="14" font-weight="800" fill="#B84247">${fromMin(nm)}</text>
   </svg>
@@ -386,6 +398,41 @@ function clockChart(cls, sched, doneIds, nm){
   <div class="center" style="margin-top:8px;min-height:44px">${sel?`<b>${esc(sel.time)}　${esc(sel.title)}</b><div class="muted">${esc(sel.sub)}</div>`:'<span class="muted">色のところをタップすると詳しく出ます</span>'}</div>`;
   clockAnimated=true;
   return html;
+}
+
+/* きょうのチェック表：授業・今日のやること・毎日の習慣 */
+function checkCard(today, cls, L){
+  const C = S.checks[today] ||= {};
+  const rows=[];
+  cls.filter(c=>!c.cancel).forEach(c=>rows.push({key:"c"+c.period, label:`${c.period}限 ${c.name}`, sub:c.room, on:!!C["c"+c.period]}));
+  L.plan.forEach(p=>{const t=S.tasks.find(t=>t.id===p.id); if(!t) return;
+    const v=L.review[p.id]; rows.push({key:"t:"+p.id, label:t.name, sub:`今日の分 ${fmtDur(p.min)}`, on:v==="done", part:v==="some", task:true});});
+  S.habits.forEach(h=>rows.push({key:"h:"+h.id, label:h.name, sub:"毎日", on:!!C["h:"+h.id], habit:h.id}));
+  const done=rows.filter(r=>r.on).length;
+  return `<div class="row"><h2 class="grow">きょうのチェック</h2><span class="muted">${done} / ${rows.length}</span></div>
+  <div class="card">${rows.length?`<div class="bar" style="margin:0 0 6px"><i style="width:${rows.length?Math.round(done/rows.length*100):0}%"></i></div>`+rows.map(r=>`
+    <label class="task-item" style="margin:0;color:inherit;cursor:pointer">
+      <input type="checkbox" data-chk="${esc(r.key)}" ${r.on?"checked":""} style="width:22px;height:22px;flex:none;margin-top:2px;accent-color:#79563F">
+      <div class="grow"><div class="${r.on?"done":""}" style="${r.on?"text-decoration:line-through;color:var(--sub)":""}">${esc(r.label)}${r.part?' <span class="pill">ちょっとやった</span>':""}</div><div class="muted">${esc(r.sub)}</div></div>
+      ${r.habit?`<button type="button" class="ghost small" data-delh="${r.habit}">×</button>`:""}
+    </label>`).join(""):'<div class="muted">今日のチェックはまだありません</div>'}
+    <form class="row" id="addH" style="margin-top:10px"><input name="h" placeholder="毎日のチェックを追加（例：洗濯、薬）"><button class="small" style="white-space:nowrap">追加</button></form>
+  </div>`;
+}
+function bindChecks(today){
+  const C=S.checks[today] ||= {};
+  $app.querySelectorAll("[data-chk]").forEach(el=>el.onchange=()=>{
+    const k=el.dataset.chk;
+    if(k.startsWith("t:")){ const id=k.slice(2), L=S.log[today];
+      if(el.checked) review(today,id,"done");
+      else { const p=L.plan.find(p=>p.id===id), t=S.tasks.find(t=>t.id===id), v=L.review[id];
+        const back = v==="done"?p.min : v==="some"?Math.ceil(p.min/2/15)*15 : 0;
+        t.done=Math.max(0,t.done-back); t.finished=false; delete L.review[id]; save(); render(); }
+      return; }
+    if(el.checked) C[k]=true; else delete C[k]; save(); render();
+  });
+  $app.querySelectorAll("[data-delh]").forEach(b=>b.onclick=e=>{e.preventDefault(); S.habits=S.habits.filter(h=>h.id!==b.dataset.delh); save(); render();});
+  const f=$app.querySelector("#addH"); f.onsubmit=e=>{e.preventDefault(); const v=f.elements.h.value.trim(); if(v){S.habits.push({id:uid(),name:v}); save(); render();}};
 }
 function reviewCard(pending){
   return `<div class="card"><div class="muted">きょうのふりかえり（1タップ）</div>${pending.map(p=>{const t=S.tasks.find(t=>t.id===p.id);return `
@@ -529,9 +576,11 @@ document.getElementById("fab").onclick=()=>taskDialog(null);
 // 古い記録を掃除（30日より前）
 (()=>{const lim=new Date(); lim.setDate(lim.getDate()-30); const l=ymd(lim);
   for(const k of Object.keys(S.log)) if(k<l) delete S.log[k];
-  for(const k of Object.keys(S.overrides)) if(k<l) delete S.overrides[k]; save();})();
+  for(const k of Object.keys(S.overrides)) if(k<l) delete S.overrides[k];
+  for(const k of Object.keys(S.checks)) if(k<l) delete S.checks[k]; save();})();
 render();
-setInterval(()=>{ if(tab==="home" && !dlg.open) render(); }, 60000);
+// 1分ごとに更新（入力中は書きかけが消えないように待つ）
+setInterval(()=>{ const a=document.activeElement, typing=a && $app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName); const draft=[...$app.querySelectorAll("#addH input")].some(i=>i.value); if(tab==="home" && !dlg.open && !typing && !draft) render(); }, 60000);
 if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js");
 </script>
 </body>
