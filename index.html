@@ -316,11 +316,11 @@ function renderHome(){
   if(t1 && T && !T.over){
     oneBody = `<div class="center" style="margin:10px 0 4px"><div id="tLeft" style="font-size:44px;font-weight:800;font-variant-numeric:tabular-nums">--:--</div>
       <div class="bar" style="margin:6px 0 0"><i id="tBar" style="width:0%"></i></div>
-      <div class="muted" style="margin-top:6px">${T.round>1?`${T.round}回目 ・ `:""}${tLen}分だけ。終わったら続けるか決めればOK</div></div>
+      <div class="muted" style="margin-top:6px">${T.focus?"25分集中。終わったら5分休憩してOK":`${T.round>1?`${T.round}回目 ・ `:""}${tLen}分だけ。終わったら続けるか決めればOK`}</div></div>
       <div class="row" style="margin-top:8px"><button class="primary grow" id="tDone">終わった</button><button class="grow" id="tStop">ここでやめる</button></div>`;
   } else if(t1 && T && T.over){
-    oneBody = `<div class="center" style="margin:8px 0"><div class="big">${tLen}分できた！</div><div class="muted">合計 ${T.round*tLen}分。どうする？</div></div>
-      <div class="row wrap"><button class="primary grow" id="tMore">もう${tLen}分</button><button class="grow" id="tStop">やめる</button><button class="grow" id="tDone">終わった</button></div>`;
+    oneBody = `<div class="center" style="margin:8px 0"><div class="big">${T.focus?"25分集中できた！":tLen+"分できた！"}</div><div class="muted">合計 ${(T.done||0)+T.round*T.len}分。${T.focus?"5分休憩してから、もう1回やるか決めよう":"どうする？"}</div></div>
+      <div class="row wrap">${zero||T.focus?"":`<button class="primary" style="width:100%;margin-bottom:6px" id="tFocus">このまま25分集中する</button>`}<button class="${zero||T.focus?"primary ":""}grow" id="tMore">もう${T.focus?25:tLen}分</button><button class="grow" id="tStop">やめる</button><button class="grow" id="tDone">終わった</button></div>`;
   } else if(t1){
     oneBody = `<div class="muted">${zero?`2分だけ：${t1.first?esc(t1.first):"ページやファイルを開くだけ"}`:(t1.first?`まず：${esc(t1.first)}（5分だけでOK）`:"まずは5分だけ手をつける")}</div>
       <button class="primary" style="width:100%;margin-top:12px;font-size:18px;padding:14px" id="tGo">▶ とりあえず${tLen}分</button>
@@ -380,8 +380,9 @@ function renderHome(){
   const mr=$app.querySelector("#moodRe"); if(mr) mr.onclick=()=>{delete L.mood; replan(today); render();};
   const g=id=>$app.querySelector("#"+id);
   if(g("tGo")) g("tGo").onclick=()=>{S.timer={date:today,id:t1.id,start:Date.now(),len:tLen,round:1,over:false}; save(); render(); tick();};
+  if(g("tFocus")) g("tFocus").onclick=()=>{S.timer.done=(S.timer.done||0)+S.timer.round*S.timer.len; S.timer.start=Date.now(); S.timer.len=25; S.timer.round=1; S.timer.over=false; S.timer.focus=true; save(); render(); tick();};
   if(g("tMore")) g("tMore").onclick=()=>{S.timer.start=Date.now(); S.timer.round++; S.timer.over=false; save(); render(); tick();};
-  const worked=()=>{ if(!T) return 0; const cur=T.over?0:Math.min(T.len, (Date.now()-T.start)/60000); return Math.max(1, Math.round((T.round-1)*T.len + (T.over?T.len:cur))); };
+  const worked=()=>{ if(!T) return 0; const cur=T.over?0:Math.min(T.len, (Date.now()-T.start)/60000); return Math.max(1, Math.round((T.done||0) + (T.round-1)*T.len + (T.over?T.len:cur))); };
   if(g("tStop")) g("tStop").onclick=()=>{const m=worked(); S.timer=null; review(today,t1.id,"some",m);};
   if(g("tDone")) g("tDone").onclick=()=>{const m=worked(); S.timer=null; review(today,t1.id,"done",Math.max(m,one.min)); };
   $app.querySelector("#replan").onclick=()=>{replan(today); swapIdx=0; render();};
