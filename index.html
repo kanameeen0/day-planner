@@ -24,7 +24,7 @@ h2{font-size:15px;margin:20px 0 8px;color:var(--sub);font-weight:600}
 .row{display:flex;gap:8px;align-items:center}
 .row.wrap{flex-wrap:wrap}
 .grow{flex:1}
-button{font:inherit;border:0;border-radius:12px;padding:10px 14px;background:var(--accent-soft);color:var(--ink);cursor:pointer}
+button{white-space:nowrap;font:inherit;border:0;border-radius:12px;padding:10px 14px;background:var(--accent-soft);color:var(--ink);cursor:pointer}
 button.primary{background:var(--accent);color:#fff;font-weight:600}
 button.ghost{background:transparent;color:var(--sub);padding:6px 8px}
 button.small{padding:6px 10px;font-size:14px}
@@ -177,11 +177,15 @@ function todayShare(t, date){
   return Math.min(remain, Math.max(15, share));
 }
 function makePlan(date){
-  const cap = (isHoliday(date) ? S.capHoliday : S.capWeekday) + ((S.log[date]||{}).extra||0);
+  const mood = (S.log[date]||{}).mood;
+  let cap = (isHoliday(date) ? S.capHoliday : S.capWeekday) + ((S.log[date]||{}).extra||0);
+  if(mood==="genki") cap += 30;
+  if(mood==="zero") cap = 15;                       // ゼロの日は1つだけ・15分まで
   const open = S.tasks.filter(t=>!t.finished).sort((a,b)=>a.due.localeCompare(b.due) || a.created-b.created);
   const plan=[]; let used=0;
   for(const t of open){
     if(used>=cap) break;
+    if(mood==="zero" && plan.length>=1) break;
     const m = Math.min(todayShare(t,date), cap-used);
     if(m<=0) continue;
     plan.push({id:t.id, min:m}); used+=m;
@@ -305,20 +309,43 @@ function renderHome(){
   const sched = schedule(today, pending, nm);
   const one = pending.length ? pending[swapIdx % pending.length] : null;
   const t1 = one && S.tasks.find(t=>t.id===one.id);
+  const zero = L.mood==="zero";
+  const tLen = zero ? 2 : 5;
+  const T = S.timer && S.timer.date===today && t1 && S.timer.id===t1.id ? S.timer : null;
+  let oneBody;
+  if(t1 && T && !T.over){
+    oneBody = `<div class="center" style="margin:10px 0 4px"><div id="tLeft" style="font-size:44px;font-weight:800;font-variant-numeric:tabular-nums">--:--</div>
+      <div class="bar" style="margin:6px 0 0"><i id="tBar" style="width:0%"></i></div>
+      <div class="muted" style="margin-top:6px">${T.round>1?`${T.round}回目 ・ `:""}${tLen}分だけ。終わったら続けるか決めればOK</div></div>
+      <div class="row" style="margin-top:8px"><button class="primary grow" id="tDone">終わった</button><button class="grow" id="tStop">ここでやめる</button></div>`;
+  } else if(t1 && T && T.over){
+    oneBody = `<div class="center" style="margin:8px 0"><div class="big">${tLen}分できた！</div><div class="muted">合計 ${T.round*tLen}分。どうする？</div></div>
+      <div class="row wrap"><button class="primary grow" id="tMore">もう${tLen}分</button><button class="grow" id="tStop">やめる</button><button class="grow" id="tDone">終わった</button></div>`;
+  } else if(t1){
+    oneBody = `<div class="muted">${zero?`2分だけ：${t1.first?esc(t1.first):"ページやファイルを開くだけ"}`:(t1.first?`まず：${esc(t1.first)}（5分だけでOK）`:"まずは5分だけ手をつける")}</div>
+      <button class="primary" style="width:100%;margin-top:12px;font-size:18px;padding:14px" id="tGo">▶ とりあえず${tLen}分</button>
+      <div class="row wrap" style="margin-top:8px">
+        <button class="grow small" data-rev="${t1.id}" data-v="done">もう終わった</button>
+        <button class="grow small" data-rev="${t1.id}" data-v="some">ちょっとやった</button>
+        ${pending.length>1?`<button class="ghost small" id="swap">別のにする</button>`:""}
+      </div>`;
+  }
   const oneHtml = t1 ? `
     <div class="card now">
       <div class="muted">いまやる1つ</div>
       <div class="big">${esc(t1.name)}</div>
-      <div class="muted">${t1.first?`まず：${esc(t1.first)}（5分だけでOK）`:"まずは5分だけ手をつける"}</div>
-      <div class="row wrap" style="margin-top:12px">
-        <button class="primary grow" data-rev="${t1.id}" data-v="done">できた</button>
-        <button class="grow" data-rev="${t1.id}" data-v="some">ちょっとやった</button>
-        ${pending.length>1?`<button class="ghost" id="swap">別のにする</button>`:""}
-      </div>
+      ${oneBody}
       <div class="muted" style="margin-top:8px">今日の分 ${fmtDur(one.min)} ・ 締切 ${dueLabel(t1.due,today)}</div>
     </div>`
     : `<div class="card center"><div class="big">${S.tasks.some(t=>!t.finished)?"今日の分はおしまい":"やることはまだありません"}</div>
-       <div class="muted">${S.tasks.some(t=>!t.finished)?"えらい。あとは休んでOK":"右下の＋から、思いついたことを放り込むだけでOK"}</div></div>`;
+       <div class="muted">${S.tasks.some(t=>!t.finished)?(zero?"ゼロの日なのに動けた。それで十分":"えらい。あとは休んでOK"):"右下の＋から、思いついたことを放り込むだけでOK"}</div>
+       ${L.worked?`<div class="pill" style="margin-top:8px">今日タイマーでやった時間 ${fmtDur(L.worked)}</div>`:""}</div>`;
+
+  // 気分（その日はじめて開いたとき）
+  const MOODS={genki:["元気","いつもより30分多め"],futsu:["ふつう","いつも通り"],zero:["ゼロ","1つだけ・2分から"]};
+  const moodHtml = !L.mood ? `<div class="card"><div class="muted">きょうの気分は？</div>
+      <div class="row" style="margin-top:8px;align-items:stretch">${Object.entries(MOODS).map(([k,[a,b]])=>`<button class="grow" data-mood="${k}" style="padding:10px 4px"><b>${a}</b><div class="muted" style="font-size:12px">${b}</div></button>`).join("")}</div></div>`
+    : `<div class="row" style="margin:-4px 0 8px"><span class="pill">${MOODS[L.mood][0]}の日${L.mood==="zero"?"モード":""}</span><button class="ghost small" id="moodRe">気分を変える</button></div>`;
 
   // タイムライン
   const items = [];
@@ -338,6 +365,7 @@ function renderHome(){
     <div class="row"><h1 class="grow">${parseYmd(today).getMonth()+1}月${parseYmd(today).getDate()}日（${DAYS[parseYmd(today).getDay()]}）</h1>
       ${cls.length?`<button class="ghost small" id="ov">休講・教室変更</button>`:""}</div>
     <div class="card next">${nextHtml}</div>
+    ${moodHtml}
     ${oneHtml}
     ${warnHtml}
     ${showReview?reviewCard(pending):""}
@@ -348,11 +376,35 @@ function renderHome(){
       <div class="row" style="margin-top:8px"><button class="ghost small" id="replan">提案を作り直す</button></div></div>`;
   $app.querySelectorAll("[data-rev]").forEach(b=>b.onclick=()=>review(today,b.dataset.rev,b.dataset.v));
   const sw=$app.querySelector("#swap"); if(sw) sw.onclick=()=>{swapIdx++; render();};
+  $app.querySelectorAll("[data-mood]").forEach(b=>b.onclick=()=>{L.mood=b.dataset.mood; replan(today); swapIdx=0; render();});
+  const mr=$app.querySelector("#moodRe"); if(mr) mr.onclick=()=>{delete L.mood; replan(today); render();};
+  const g=id=>$app.querySelector("#"+id);
+  if(g("tGo")) g("tGo").onclick=()=>{S.timer={date:today,id:t1.id,start:Date.now(),len:tLen,round:1,over:false}; save(); render(); tick();};
+  if(g("tMore")) g("tMore").onclick=()=>{S.timer.start=Date.now(); S.timer.round++; S.timer.over=false; save(); render(); tick();};
+  const worked=()=>{ if(!T) return 0; const cur=T.over?0:Math.min(T.len, (Date.now()-T.start)/60000); return Math.max(1, Math.round((T.round-1)*T.len + (T.over?T.len:cur))); };
+  if(g("tStop")) g("tStop").onclick=()=>{const m=worked(); S.timer=null; review(today,t1.id,"some",m);};
+  if(g("tDone")) g("tDone").onclick=()=>{const m=worked(); S.timer=null; review(today,t1.id,"done",Math.max(m,one.min)); };
   $app.querySelector("#replan").onclick=()=>{replan(today); swapIdx=0; render();};
   const cu=$app.querySelector("#capUp"); if(cu) cu.onclick=()=>{ L.extra=(L.extra||0)+30; replan(today); render(); };
   bindChecks(today);
   $app.querySelectorAll(".clock .wedge").forEach(el=>el.onclick=()=>{clockSel = clockSel===el.dataset.key?null:el.dataset.key; render();});
   const ov=$app.querySelector("#ov"); if(ov) ov.onclick=()=>overrideDialog(today);
+}
+
+/* タイマー：画面全体は描き直さず、数字とバーだけ毎秒更新 */
+let tickH=null;
+function tick(){
+  clearInterval(tickH);
+  tickH=setInterval(()=>{
+    const T=S.timer; if(!T||T.over){clearInterval(tickH); return;}
+    const left=T.len*60000-(Date.now()-T.start);
+    if(left<=0){ T.over=true; save(); clearInterval(tickH);
+      if(navigator.vibrate) navigator.vibrate([200,100,200]);
+      if(tab==="home") render(); return; }
+    const el=document.getElementById("tLeft"), bar=document.getElementById("tBar");
+    if(el){ const sec=Math.ceil(left/1000); el.textContent=pad(Math.floor(sec/60))+":"+pad(sec%60); }
+    if(bar) bar.style.width=(100-left/(T.len*600))+"%";
+  },250);
 }
 
 /* 1日の円グラフ（起きている時間を1周、上が起きる時刻。小学校の「1日の生活」みたいなパイ型） */
@@ -442,10 +494,11 @@ function reviewCard(pending){
     <button class="small" data-rev="${t.id}" data-v="no">できず</button></div>`;}).join("")}
     <div class="muted" style="margin-top:6px">できなかった分は、明日以降に自動で配り直します。</div></div>`;
 }
-function review(date,id,v){
+function review(date,id,v,mins){
   const L=S.log[date]; const p=L.plan.find(p=>p.id===id); const t=S.tasks.find(t=>t.id===id);
   L.review[id]=v;
-  const add = v==="done"?p.min : v==="some"?Math.ceil(p.min/2/15)*15 : 0;
+  const add = mins!=null ? mins : v==="done"?p.min : v==="some"?Math.ceil(p.min/2/15)*15 : 0;
+  if(mins!=null) L.worked=(L.worked||0)+mins;
   t.done = Math.min(t.est, t.done+add);
   if(t.done>=t.est) t.finished = true;
   swapIdx=0; save(); render();
@@ -579,8 +632,9 @@ document.getElementById("fab").onclick=()=>taskDialog(null);
   for(const k of Object.keys(S.overrides)) if(k<l) delete S.overrides[k];
   for(const k of Object.keys(S.checks)) if(k<l) delete S.checks[k]; save();})();
 render();
+if(S.timer) tick();
 // 1分ごとに更新（入力中は書きかけが消えないように待つ）
-setInterval(()=>{ const a=document.activeElement, typing=a && $app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName); const draft=[...$app.querySelectorAll("#addH input")].some(i=>i.value); if(tab==="home" && !dlg.open && !typing && !draft) render(); }, 60000);
+setInterval(()=>{ const a=document.activeElement, typing=a && $app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName); const draft=[...$app.querySelectorAll("#addH input")].some(i=>i.value); if(tab==="home" && !dlg.open && !typing && !draft && !(S.timer&&!S.timer.over)) render(); }, 60000);
 if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js");
 </script>
 </body>
